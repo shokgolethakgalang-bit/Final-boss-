@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Shadow Runner - Ultimate Custom</title>
+<style>
+body{margin:0;overflow:hidden;background:linear-gradient(to top,#050510,#0a0a20);font-family:Arial,sans-serif;text-align:center;color:white;}
+canvas{display:block;}
+.panel{position:absolute;width:100%;top:20%;text-align:center;}
+h1{font-size:40px;color:cyan;text-shadow:0 0 20px cyan;}
+button{padding:12px 25px;font-size:18px;margin:10px;border:none;border-radius:25px;background:linear-gradient(45deg,cyan,magenta);color:black;font-weight:bold;box-shadow:0 0 15px cyan;cursor:pointer;}
+#scoreUI,#coinUI,#achievementUI{position:absolute;font-size:20px;text-shadow:0 0 10px cyan;color:cyan;}
+#scoreUI{top:20px; left:20px;}
+#coinUI{top:50px; left:20px;}
+#achievementUI{top:80px; left:50%; transform:translateX(-50%); color:lime; font-weight:bold; display:none;}
+#jumpBtn{position:absolute;bottom:50px;right:50px;width:80px;height:80px;border-radius:50%;background:linear-gradient(45deg,cyan,magenta);color:black;font-size:20px;font-weight:bold;box-shadow:0 0 20px cyan;z-index:10;}
+</style>
+</head>
+<body>
+
+<!-- MENUS -->
+<div id="mainMenu" class="panel">
+<h1>SHADOW RUNNER</h1>
+<button onclick="showCharacterMenu()">Play</button>
+<button onclick="showSettings()">Settings</button>
+<button onclick="showInstructions()">Instructions</button>
+</div>
+
+<div id="charMenu" class="panel" style="display:none;">
+<p>Choose Your Runner</p>
+<button onclick="selectCharacter('shadow')">Shadow</button>
+<button onclick="selectCharacter('speed')">Speed</button>
+<button onclick="selectCharacter('jumper')">Jumper</button>
+<button onclick="backToMenu()">Back</button>
+</div>
+
+<div id="settingsMenu" class="panel" style="display:none;">
+<p>Settings</p>
+<button onclick="toggleSound()">Toggle Sound: <span id="soundStatus">ON</span></button>
+<button onclick="changeDifficulty()">Difficulty: <span id="difficulty">Normal</span></button>
+<button onclick="backToMenu()">Back</button>
+</div>
+
+<div id="instructionsMenu" class="panel" style="display:none;">
+<p>Jump over obstacles. Collect coins. Unlock skins! Reach achievements!</p>
+<button onclick="backToMenu()">Back</button>
+</div>
+
+<div id="gameOver" class="panel" style="display:none;">
+<h1>Game Over</h1>
+<p id="finalScore"></p>
+<p id="finalCoins"></p>
+<button onclick="backToMenu()">Main Menu</button>
+</div>
+
+<div id="scoreUI" style="display:none;">Score: 0</div>
+<div id="coinUI" style="display:none;">Coins: 0</div>
+<div id="achievementUI">Achievement!</div>
+
+<canvas id="gameCanvas"></canvas>
+<button id="jumpBtn" style="display:none;" ontouchstart="jump()">Jump</button>
+
+<audio id="bgMusic" loop src="https://freesound.org/data/previews/564/564529_11053950-lq.mp3"></audio>
+<audio id="jumpSFX" src="https://freesound.org/data/previews/170/170546_2437358-lq.mp3"></audio>
+<audio id="coinSFX" src="https://freesound.org/data/previews/341/341695_3248246-lq.mp3"></audio>
+<audio id="deathSFX" src="https://freesound.org/data/previews/458/458414_10271623-lq.mp3"></audio>
+
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+canvas.width=window.innerWidth;
+canvas.height=window.innerHeight;
+const jumpBtn=document.getElementById("jumpBtn");
+
+let player, obstacles=[], particles=[], coins=[], score=0, coinsCollected=0;
+let gameSpeed=6, gameRunning=false, gravity=0.8;
+let selectedCharacter=null, soundOn=true, difficulty="Normal";
+let unlockedSkins=["shadow"];
+let isDying=false;
+
+// AUDIO
+const bgMusic=document.getElementById("bgMusic");
+const jumpSFX=document.getElementById("jumpSFX");
+const coinSFX=document.getElementById("coinSFX");
+const deathSFX=document.getElementById("deathSFX");
+
+// ACHIEVEMENTS
+function showAchievement(text){
+    const ach=document.getElementById("achievementUI");
+    ach.innerText=text;
+    ach.style.display="block";
+    setTimeout(()=>{ach.style.display="none";},2000);
+}
+
+// MENUS
+function showCharacterMenu(){document.getElementById("mainMenu").style.display="none"; document.getElementById("charMenu").style.display="block";}
+function showSettings(){document.getElementById("mainMenu").style.display="none"; document.getElementById("settingsMenu").style.display="block";}
+function showInstructions(){document.getElementById("mainMenu").style.display="none"; document.getElementById("instructionsMenu").style.display="block";}
+function backToMenu(){document.getElementById("mainMenu").style.display="block"; document.getElementById("charMenu").style.display="none"; document.getElementById("settingsMenu").style.display="none"; document.getElementById("instructionsMenu").style.display="none"; document.getElementById("gameOver").style.display="none"; document.getElementById("scoreUI").style.display="none"; document.getElementById("coinUI").style.display="none"; jumpBtn.style.display="none"; gameRunning=false; isDying=false; bgMusic.pause(); bgMusic.currentTime=0;}
+
+// SETTINGS
+function toggleSound(){soundOn=!soundOn;document.getElementById("soundStatus").innerText=soundOn?"ON":"OFF";}
+function changeDifficulty(){if(difficulty==="Normal"){difficulty="Hard"; gameSpeed=8;}else{difficulty="Normal"; gameSpeed=6;} document.getElementById("difficulty").innerText=difficulty;}
+
+// CHARACTER
+function selectCharacter(type){selectedCharacter=type; document.getElementById("charMenu").style.display="none"; document.getElementById("scoreUI").style.display="block"; document.getElementById("coinUI").style.display="block"; startGame();}
+
+// GAME START
+function startGame(){
+    player={x:100,y:canvas.height-150,width:40,height:70,dy:0,jumping:false,color:"cyan",jumpPower:-15,legSwing:0,skin:"shadow"};
+    obstacles=[];particles=[];coins=[];score=0;coinsCollected=0;gameRunning=true;isDying=false;
+    if(selectedCharacter==="speed"){player.color="lime"; if(difficulty==="Normal") gameSpeed=8;}
+    if(selectedCharacter==="jumper"){player.color="magenta"; player.jumpPower=-20;}
+    if(soundOn){bgMusic.play();}
+    jumpBtn.style.display="block";
+    update();
+}
+
+// SPAWNING
+function spawnObstacle(){obstacles.push({x:canvas.width,y:canvas.height-110,width:30+Math.random()*30,height:50});}
+function spawnCoin(){coins.push({x:canvas.width,y:canvas.height-150-20,width:15,height:15});}
+function createParticles(){for(let i=0;i<3;i++){particles.push({x:player.x,y:player.y+player.height,size:5,alpha:1});}}
+
+// DRAW FUNCTIONS
+function drawBackground(){ctx.fillStyle="#070720"; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.strokeStyle="cyan"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(0,canvas.height-100); ctx.lineTo(canvas.width,canvas.height-100); ctx.stroke();}
+function drawPlayer(){
+    ctx.save();
+    ctx.translate(player.x + player.width/2, player.y);
+    ctx.strokeStyle = player.color;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = player.color;
+    ctx.shadowBlur = 15;
+
+    // Head
+    ctx.beginPath(); ctx.arc(0, -10, 10, 0, Math.PI*2); ctx.stroke();
+    // Eyes / mask
+    ctx.beginPath(); ctx.moveTo(-5,-12); ctx.lineTo(-2,-12); ctx.moveTo(2,-12); ctx.lineTo(5,-12); ctx.stroke();
+    // Body
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,35); ctx.stroke();
+    // Arms
+    let armSwing = Math.sin(player.legSwing)*5;
+    ctx.beginPath(); ctx.moveTo(0,10); ctx.lineTo(-15,20+armSwing); ctx.moveTo(0,10); ctx.lineTo(15,20-armSwing); ctx.stroke();
+    // Legs
+    player.legSwing+=0.2; let legOffset=Math.sin(player.legSwing)*10;
+    ctx.beginPath(); ctx.moveTo(0,35); ctx.lineTo(-10+legOffset,55); ctx.moveTo(0,35); ctx.lineTo(10-legOffset,55); ctx.stroke();
+    // Cape / accessory
+    if(player.skin==="shadow"){ctx.strokeStyle="magenta"; ctx.beginPath(); ctx.moveTo(0,10); ctx.lineTo(-15,40); ctx.lineTo(0,35); ctx.stroke();}
+    ctx.shadowBlur=0;
+    ctx.restore();
+}
+
+// GAME LOOP
+function update(){
+    if(!gameRunning) return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawBackground();
+    createParticles();
+    particles.forEach((p,i)=>{p.alpha-=0.05;p.size-=0.1;ctx.fillStyle="rgba(0,255,255,"+p.alpha+")";ctx.fillRect(p.x,p.y,p.size,p.size);if(p.alpha<=0) particles.splice(i,1);});
+    drawPlayer();
+
+    // Obstacles
+    obstacles.forEach((ob,i)=>{
+        ob.x-=gameSpeed; ctx.fillStyle="red"; ctx.fillRect(ob.x,ob.y,ob.width,ob.height);
+        if(ob.x+ob.width<0) obstacles.splice(i,1);
+
+        let pl=player.x, pr=player.x+player.width, pt=player.y, pb=player.y+player.height;
+        let ol=ob.x, or=ob.x+ob.width, ot=ob.y, obb=ob.y+ob.height;
+        if(pr>ol && pl<or && pb>ot && pt<obb){playDeathAnimation();}
+    });
+
+    // Coins
+    coins.forEach((c,i)=>{
+        c.x-=gameSpeed; ctx.fillStyle="yellow"; ctx.fillRect(c.x,c.y,c.width,c.height);
+        if(c.x+c.width<0) coins.splice(i,1);
+        if(player.x<c.x+c.width && player.x+player.width>c.x && player.y<c.y+c.height && player.y+player.height>c.y){
+            coinsCollected++; coins.splice(i,1);
+            if(soundOn) coinSFX.play();
+            if(coinsCollected===10) showAchievement("Unlocked Green Skin!");
+            if(coinsCollected===20) showAchievement("Unlocked Orange Skin!");
+        }
+    });
+
+    score++; document.getElementById("scoreUI").innerText="Score: "+score;
+    document.getElementById("coinUI").innerText="Coins: "+coinsCollected;
+    if(!isDying) requestAnimationFrame(update);
+}
+
+// JUMP
+function jump(){if(!player.jumping && gameRunning && !isDying){player.dy=player.jumpPower;player.jumping=true;if(soundOn) jumpSFX.play();}}
+
+// DEATH ANIMATION
+function playDeathAnimation(){
+    if(isDying) return;
+    isDying=true;
+    if(soundOn) deathSFX.play();
+    let deathFrame=0;
+    const anim=setInterval(()=>{
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        drawBackground();
+        ctx.save();
+        ctx.translate(player.x+player.width/2, player.y);
+        ctx.strokeStyle=`rgba(255,0,0,${1-deathFrame/20})`;
+        ctx.lineWidth=4;
+        ctx.shadowColor="red"; ctx.shadowBlur=15;
+        ctx.beginPath(); ctx.arc(0,-10,10,0,Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,35+deathFrame*2); ctx.stroke();
+        ctx.shadowBlur=0; ctx.restore();
+        deathFrame++;
+        if(deathFrame>20){clearInterval(anim); gameRunning=false; jumpBtn.style.display="none"; bgMusic.pause(); bgMusic.currentTime=0; document.getElementById("gameOver").style.display="block"; document.getElementById("finalScore").innerText="Score: "+score; document.getElementById("finalCoins").innerText="Coins: "+coinsCollected; isDying=false;}
+    },50);
+}
+
+// SPAWN INTERVALS
+setInterval(()=>{if(gameRunning) spawnObstacle();},1500);
+setInterval(()=>{if(gameRunning) spawnCoin();},3000);
+
+// MOBILE TOUCH & KEYBOARD
+window.addEventListener("keydown",e=>{if(e.code==="Space") jump();});
+</script>
+</body>
+  </html>
